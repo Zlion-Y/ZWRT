@@ -59,7 +59,7 @@ jobs:
           CONFIG_VERSIONOPT=y
           CONFIG_VERSION_DIST="ZWRT"
           CONFIG_VERSION_NUMBER="snapshot"
-          CONFIG_VERSION_CODE="3055d17101"
+          CONFIG_VERSION_CODE="59b6155a6c"
           CONFIG_BUILD_LOG=y
           CONFIG
           make defconfig
@@ -105,7 +105,7 @@ jobs:
       - name: Upload F7005MV3 firmware
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: ZWRT-F7005MV3-3055d17101
+          name: ZWRT-F7005MV3-59b6155a6c
           path: ${{ runner.temp }}/f7005mv3-firmware/
           if-no-files-found: error
           retention-days: 14
