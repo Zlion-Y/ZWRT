@@ -51,13 +51,15 @@ jobs:
           CONFIG_TARGET_zte_zx279133_DEVICE_zte_f7005mv3=y
           CONFIG_TARGET_ROOTFS_INITRAMFS=y
           CONFIG_PACKAGE_luci-app-prism=y
+          CONFIG_PACKAGE_unzip=y
           CONFIG_JSON_OVERVIEW_IMAGE_INFO=y
           CONFIG_BUILD_LOG=y
           CONFIG
           make defconfig
           for option in CONFIG_TARGET_zte_zx279133_DEVICE_zte_f7005mv3 \
                         CONFIG_TARGET_ROOTFS_INITRAMFS \
-                        CONFIG_PACKAGE_luci-app-prism CONFIG_PACKAGE_kmod-npu-tun; do
+                        CONFIG_PACKAGE_luci-app-prism CONFIG_PACKAGE_kmod-npu-tun \
+                        CONFIG_PACKAGE_unzip; do
             grep -Fx "${option}=y" .config
           done
 
@@ -74,6 +76,21 @@ jobs:
           gzip -dc "$archive" > "$RUNNER_TEMP/mihomo"
           LC_ALL=C readelf -h "$RUNNER_TEMP/mihomo" | grep -E 'Machine:[[:space:]]+AArch64'
           install -Dm755 "$RUNNER_TEMP/mihomo" files/etc/prism/core/mihomo
+
+      - name: Stage Zashboard
+        env:
+          ZASHBOARD_TAG: v3.30.0
+          ZASHBOARD_SHA256: 1f91c014e61e768240a86ad0a9bd565b247ec5a0e26b125fb5d19076682905b7
+        run: |
+          archive="$RUNNER_TEMP/zashboard-dist.zip"
+          curl --fail --location --retry 3 --connect-timeout 15 --max-time 180 \
+            "https://github.com/Zephyruso/zashboard/releases/download/$ZASHBOARD_TAG/dist.zip" \
+            --output "$archive"
+          printf '%s  %s\n' "$ZASHBOARD_SHA256" "$archive" | sha256sum -c -
+          unzip -q "$archive" -d "$RUNNER_TEMP/zashboard"
+          grep -qi '<title>.*zashboard' "$RUNNER_TEMP/zashboard/dist/index.html"
+          install -d files/etc/prism/ui
+          cp -a "$RUNNER_TEMP/zashboard/dist/." files/etc/prism/ui/
 
       - name: Download sources and compile
         run: |
@@ -100,11 +117,18 @@ jobs:
           for manifest in "$target"/*-zte_f7005mv3.manifest "$target"/*.manifest; do
             test -f "$manifest" && cp "$manifest" "$output/"
           done
-          grep -E '^luci-app-prism - ' "$target"/*-zte_f7005mv3.manifest
+          grep -E '^luci-app-prism - 1\.0\.0-r(1[4-9]|[2-9][0-9]+)$' "$target"/*-zte_f7005mv3.manifest
           grep -E '^kmod-npu-tun - ' "$target"/*-zte_f7005mv3.manifest
+          grep -E '^unzip - ' "$target"/*-zte_f7005mv3.manifest
           tar -xOf "${upgrade[0]}" sysupgrade-zte_f7005mv3/root > "$RUNNER_TEMP/f7005mv3-root.squashfs"
           unsquashfs -cat "$RUNNER_TEMP/f7005mv3-root.squashfs" etc/prism/core/mihomo | cmp - "$RUNNER_TEMP/mihomo"
           unsquashfs -cat "$RUNNER_TEMP/f7005mv3-root.squashfs" etc/config/prism | grep -E "option enabled '0'"
+          unsquashfs -cat "$RUNNER_TEMP/f7005mv3-root.squashfs" etc/prism/ui/index.html \
+            | cmp - "$RUNNER_TEMP/zashboard/dist/index.html"
+          unsquashfs -cat "$RUNNER_TEMP/f7005mv3-root.squashfs" usr/libexec/prism/prism-ctl \
+            | cmp - package/fxfall/luci-app-prism/root/usr/libexec/prism/prism-ctl
+          unsquashfs -cat "$RUNNER_TEMP/f7005mv3-root.squashfs" lib/upgrade/keep.d/prism \
+            | grep -Fx '/etc/prism/'
           cp .config "$output/build.config"
           (
             cd "$output"
@@ -115,7 +139,7 @@ jobs:
       - name: Upload F7005MV3 firmware
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: ZWRT-F7005MV3-79f58da-prism
+          name: ZWRT-F7005MV3-d696ec3-prism
           path: ${{ runner.temp }}/f7005mv3-firmware/
           if-no-files-found: error
           retention-days: 14
