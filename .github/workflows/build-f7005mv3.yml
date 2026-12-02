@@ -50,25 +50,30 @@ jobs:
           CONFIG_TARGET_zte_zx279133=y
           CONFIG_TARGET_zte_zx279133_DEVICE_zte_f7005mv3=y
           CONFIG_TARGET_ROOTFS_INITRAMFS=y
-          CONFIG_PACKAGE_luci-app-zte-iptv=y
-          CONFIG_PACKAGE_luci-i18n-zte-iptv-zh-cn=y
-          CONFIG_PACKAGE_luci-app-ddns=y
-          CONFIG_PACKAGE_luci-app-upnp=y
-          CONFIG_PACKAGE_luci-app-lucky=y
+          CONFIG_PACKAGE_luci-app-prism=y
           CONFIG_JSON_OVERVIEW_IMAGE_INFO=y
-          CONFIG_VERSIONOPT=y
-          CONFIG_VERSION_DIST="ZWRT"
-          CONFIG_VERSION_NUMBER="snapshot"
-          CONFIG_VERSION_CODE="59b6155a6c"
           CONFIG_BUILD_LOG=y
           CONFIG
           make defconfig
           for option in CONFIG_TARGET_zte_zx279133_DEVICE_zte_f7005mv3 \
                         CONFIG_TARGET_ROOTFS_INITRAMFS \
-                        CONFIG_PACKAGE_luci-app-zte-iptv; do
+                        CONFIG_PACKAGE_luci-app-prism CONFIG_PACKAGE_kmod-npu-tun; do
             grep -Fx "${option}=y" .config
           done
-          grep -E '^CONFIG_PACKAGE_luci-app-(ddns|upnp|lucky)=y$' .config || true
+
+      - name: Stage the pinned Mihomo ZTE core
+        env:
+          MIHOMO_TAG: v1.19.34-zxsec.1
+          MIHOMO_SHA256: 188bcad74d7b99e1fda8aa80e97385315edaa2e1897dda0a5545d42750a46daf
+        run: |
+          archive="$RUNNER_TEMP/mihomo-linux-arm64-$MIHOMO_TAG.gz"
+          curl --fail --location --retry 3 --connect-timeout 15 --max-time 180 \
+            "https://github.com/v62p7w24s9-pixel/mihomo-zte/releases/download/$MIHOMO_TAG/${archive##*/}" \
+            --output "$archive"
+          printf '%s  %s\n' "$MIHOMO_SHA256" "$archive" | sha256sum -c -
+          gzip -dc "$archive" > "$RUNNER_TEMP/mihomo"
+          LC_ALL=C readelf -h "$RUNNER_TEMP/mihomo" | grep -E 'Machine:[[:space:]]+AArch64'
+          install -Dm755 "$RUNNER_TEMP/mihomo" files/etc/prism/core/mihomo
 
       - name: Download sources and compile
         run: |
@@ -95,6 +100,11 @@ jobs:
           for manifest in "$target"/*-zte_f7005mv3.manifest "$target"/*.manifest; do
             test -f "$manifest" && cp "$manifest" "$output/"
           done
+          grep -E '^luci-app-prism - ' "$target"/*-zte_f7005mv3.manifest
+          grep -E '^kmod-npu-tun - ' "$target"/*-zte_f7005mv3.manifest
+          tar -xOf "${upgrade[0]}" sysupgrade-zte_f7005mv3/root > "$RUNNER_TEMP/f7005mv3-root.squashfs"
+          unsquashfs -cat "$RUNNER_TEMP/f7005mv3-root.squashfs" etc/prism/core/mihomo | cmp - "$RUNNER_TEMP/mihomo"
+          unsquashfs -cat "$RUNNER_TEMP/f7005mv3-root.squashfs" etc/config/prism | grep -E "option enabled '0'"
           cp .config "$output/build.config"
           (
             cd "$output"
@@ -105,7 +115,7 @@ jobs:
       - name: Upload F7005MV3 firmware
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: ZWRT-F7005MV3-59b6155a6c
+          name: ZWRT-F7005MV3-79f58da-prism
           path: ${{ runner.temp }}/f7005mv3-firmware/
           if-no-files-found: error
           retention-days: 14
