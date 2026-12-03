@@ -37,13 +37,19 @@ dts.write_text(dts.read_text() + "\n/delete-node/ &pcie0;\n/delete-node/ &pcie1;
 
 modules = Path("feeds/luci/modules")
 remove = {
+    "base": (
+        "htdocs/luci-static/resources/icons/wifi.svg",
+        "htdocs/luci-static/resources/icons/wifi_disabled.svg",
+    ),
     "network": (
         "htdocs/luci-static/resources/view/network/wireless.js",
         "root/usr/share/ucitrack/luci-mod-network-wireless.json",
     ),
     "status": (
+        "htdocs/luci-static/resources/svg/channel_analysis.svg",
         "htdocs/luci-static/resources/svg/wifirate.svg",
         "htdocs/luci-static/resources/svg/wireless.svg",
+        "htdocs/luci-static/resources/view/status/channel_analysis.js",
         "htdocs/luci-static/resources/view/status/wireless.js",
         "htdocs/luci-static/resources/view/status/include/60_wifi.js",
     ),

@@ -169,7 +169,7 @@ jobs:
           fi
           tar -xOf "${upgrade[0]}" sysupgrade-zte_f7005mv3/root > "$RUNNER_TEMP/f7005mv3-root.squashfs"
           unsquashfs -ls "$RUNNER_TEMP/f7005mv3-root.squashfs" > "$RUNNER_TEMP/rootfs-files.txt"
-          if grep -Ei '/(sbin/wifi|usr/bin/iw(info)?|lib/wifi|lib/netifd/wireless|etc/config/wireless|etc/hotplug\.d/ieee80211|lib/firmware/mediatek/mt79|lib/firmware/regulatory\.db|usr/lib/libiwinfo[^/]*|usr/lib/rpcd/iwinfo\.so|[^/]*mt_wifi\.ko|[^/]*(cfg80211|mac80211|mt76|mt791[56])[^/]*\.ko|view/(network|status)/wireless\.js|view/(status/include/60_wifi|dashboard/include/30_wifi)\.js)(/|$)' "$RUNNER_TEMP/rootfs-files.txt"; then
+          if grep -Ei '/(sbin/wifi|usr/bin/iw(info)?|lib/wifi|lib/netifd/wireless|etc/config/wireless|etc/hotplug\.d/ieee80211|lib/firmware/mediatek/mt79|lib/firmware/regulatory\.db|usr/lib/libiwinfo[^/]*|usr/lib/rpcd/iwinfo\.so|[^/]*mt_wifi\.ko|[^/]*(cfg80211|mac80211|mt76|mt791[56])[^/]*\.ko|view/(network|status)/wireless\.js|view/status/channel_analysis\.js|view/(status/include/60_wifi|dashboard/include/30_wifi)\.js|resources/icons/wifi(_disabled)?\.svg)(/|$)' "$RUNNER_TEMP/rootfs-files.txt"; then
             echo 'Wireless files present in SquashFS.' >&2
             exit 1
           fi
