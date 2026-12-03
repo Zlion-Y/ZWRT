@@ -4,16 +4,6 @@ on:
   push:
     branches:
       - build/f7005mv3
-  workflow_call:
-    inputs:
-      upstream_sha:
-        description: Upstream commit to merge into the customized source
-        required: true
-        type: string
-      source_sha:
-        description: Commit of the customized F7005MV3 build branch
-        required: true
-        type: string
 
 permissions:
   contents: read
@@ -35,30 +25,16 @@ jobs:
       cancel-in-progress: false
     env:
       LC_ALL: C.UTF-8
+      UPSTREAM_SHA: cf288342679628a97b29bde97893394a66a43e80
+      UPSTREAM_REVIEWED_SHA: 5ae2c4cfdcb96b82d2765150f9cdd95fc6fd0171
+      PON_BACKPORT_SHA: 52bf241c75b60291fa99f202a2244531cb80ed15
+      CRC_BACKPORT_SHA: 3e0250767b2e4ef97e0ac5b4432d32ac1f9da391
     steps:
       - name: Check out source
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
         with:
           persist-credentials: false
-          ref: ${{ inputs.source_sha || github.sha }}
-          fetch-depth: 0
-
-      - name: Integrate upstream source
-        id: source
-        env:
-          UPSTREAM_SHA: ${{ inputs.upstream_sha }}
-        run: |
-          git fetch --no-tags https://github.com/fxfall/ZWRT.git refs/heads/master
-          if [ -n "$UPSTREAM_SHA" ]; then
-            [[ $UPSTREAM_SHA =~ ^[0-9a-f]{40}$ ]]
-            git merge-base --is-ancestor "$UPSTREAM_SHA" FETCH_HEAD
-            git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com \
-              merge --no-ff --no-edit "$UPSTREAM_SHA"
-            git merge-base --is-ancestor "$UPSTREAM_SHA" HEAD
-          else
-            UPSTREAM_SHA=$(git merge-base HEAD FETCH_HEAD)
-          fi
-          printf 'upstream_sha=%s\nupstream_short=%s\n' "$UPSTREAM_SHA" "${UPSTREAM_SHA:0:7}" >> "$GITHUB_OUTPUT"
+          fetch-depth: 1
 
       - name: Prepare build host
         run: |
@@ -70,7 +46,7 @@ jobs:
             autoconf automake autopoint asciidoc bc ccache cmake cpio curl device-tree-compiler \
             gperf intltool libtool libtool-bin patch pkgconf python3 python3-dev python3-docutils \
             python3-pyelftools python3-setuptools python3-ply rsync subversion swig texinfo \
-            uglifyjs unzip wget xxd zstd jq squashfs-tools libxml2-utils
+            uglifyjs unzip wget xxd zstd jq squashfs-tools libxml2-utils u-boot-tools
           df -h .
 
       - name: Configure F7005MV3
@@ -93,6 +69,13 @@ jobs:
                         CONFIG_PACKAGE_luci-app-prism CONFIG_PACKAGE_kmod-npu-tun \
                         CONFIG_PACKAGE_unzip; do
             grep -Fx "${option}=y" .config
+          done
+          if grep -Ei '^CONFIG_PACKAGE_(kmod-(mt76|mt79|mediatek-wifi|cfg80211|mac80211)|kmod-zte-.*(wifi|woe)|zte-.*(wifi|woe)|wpad|hostapd|wpa-supplicant)[^=]*=([ym])$' .config; then
+            echo 'Wireless packages selected for F7005MV3.' >&2
+            exit 1
+          fi
+          for patch in 242-pci-zx279133-pcie.patch 321-net-wifi-npu-direct-fastpath.patch 428-net-zx279133-wifi-woe-offload.patch; do
+            test ! -e "target/linux/zte/patches-7.3/$patch"
           done
 
       - name: Stage the pinned Mihomo ZTE core
@@ -130,8 +113,6 @@ jobs:
           make -j"$(nproc)" V=s 2>&1 | tee build.log
 
       - name: Verify and collect firmware
-        env:
-          UPSTREAM_SHA: ${{ steps.source.outputs.upstream_sha }}
         run: |
           target=bin/targets/zte/zx279133
           output="$RUNNER_TEMP/f7005mv3-firmware"
@@ -146,6 +127,26 @@ jobs:
           done
           tar -xOf "${upgrade[0]}" sysupgrade-zte_f7005mv3/kernel > "$RUNNER_TEMP/f7005mv3-kernel.itb"
           test "$(stat -c %s "$RUNNER_TEMP/f7005mv3-kernel.itb")" -le 16777216
+
+          kernel_configs=(build_dir/target-*/linux-zte_zx279133/linux-*/.config)
+          test "${#kernel_configs[@]}" -eq 1
+          if grep -Ei '^CONFIG_(PCIE_ZX279133|CFG80211|MAC80211|MT76[^=]*|MT7916[^=]*)=[ym]$' "${kernel_configs[0]}"; then
+            echo 'Wireless or ZX279133 PCIe driver enabled in the kernel.' >&2
+            exit 1
+          fi
+
+          for fit in "$RUNNER_TEMP/f7005mv3-kernel.itb" "${recovery[0]}"; do
+            default_config=$(fdtget -t s "$fit" /configurations default)
+            dtb_node=$(fdtget -t s "$fit" "/configurations/$default_config" fdt)
+            dumpimage -T flat_dt -p "$(fdtget -l "$fit" /images | awk -v node="$dtb_node" '$0 == node { print NR - 1; found = 1 } END { if (!found) exit 1 }')" \
+              -o "$RUNNER_TEMP/f7005mv3-image.dtb" "$fit"
+            fdtget -t s "$RUNNER_TEMP/f7005mv3-image.dtb" / compatible | grep -wF 'zte,f7005mv3'
+            dtc -q -I dtb -O dts "$RUNNER_TEMP/f7005mv3-image.dtb" -o "$RUNNER_TEMP/f7005mv3-image.dts"
+            if grep -Ei '^[[:space:]]*(pcie|wifi|wireless|wlan|woe)(@[^[:space:]]+)?[[:space:]]*\{|compatible[[:space:]]*=.*"(mediatek,mt79|zte,[^"]*(pcie|woe|wifi))' "$RUNNER_TEMP/f7005mv3-image.dts"; then
+              echo "Wi-Fi or PCIe node present in $fit" >&2
+              exit 1
+            fi
+          done
           jq -e '.profiles.zte_f7005mv3.supported_devices | index("zte,f7005mv3") != null' "$target/profiles.json"
           cp "${upgrade[0]}" "${recovery[0]}" "$target/profiles.json" "$output/"
           for manifest in "$target"/*-zte_f7005mv3.manifest "$target"/*.manifest; do
@@ -158,6 +159,11 @@ jobs:
           grep -Fx "luci-app-prism - $prism_version-r$prism_release" "$target"/*-zte_f7005mv3.manifest
           grep -E '^kmod-npu-tun - ' "$target"/*-zte_f7005mv3.manifest
           grep -E '^unzip - ' "$target"/*-zte_f7005mv3.manifest
+          grep -Fx 'zte-pon-tools - 2.1-r15' "$target"/*-zte_f7005mv3.manifest
+          if grep -Ei '^(kmod-(mt76|mt79|mediatek-wifi|cfg80211|mac80211)|kmod-zte-.*(wifi|woe)|zte-.*(wifi|woe)|wpad|hostapd|wpa-supplicant)[^ ]* - ' "$target"/*-zte_f7005mv3.manifest; then
+            echo 'Wireless packages present in the firmware manifest.' >&2
+            exit 1
+          fi
           tar -xOf "${upgrade[0]}" sysupgrade-zte_f7005mv3/root > "$RUNNER_TEMP/f7005mv3-root.squashfs"
           unsquashfs -cat "$RUNNER_TEMP/f7005mv3-root.squashfs" etc/prism/core/mihomo | cmp - "$RUNNER_TEMP/mihomo"
           unsquashfs -cat "$RUNNER_TEMP/f7005mv3-root.squashfs" etc/config/prism | grep -E "option enabled '0'"
@@ -169,6 +175,8 @@ jobs:
             | grep -Fx '/etc/prism/'
           cp .config "$output/build.config"
           printf '%s\n' "$UPSTREAM_SHA" > "$output/upstream-commit.txt"
+          printf 'Reviewed upstream: %s\nPON backport: %s\nCRC package changes from: %s\n' \
+            "$UPSTREAM_REVIEWED_SHA" "$PON_BACKPORT_SHA" "$CRC_BACKPORT_SHA" > "$output/source-commits.txt"
           (
             cd "$output"
             sha256sum ./*.bin ./*.itb > SHA256SUMS
@@ -178,7 +186,7 @@ jobs:
       - name: Upload F7005MV3 firmware
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: ZWRT-F7005MV3-${{ steps.source.outputs.upstream_short }}-prism
+          name: ZWRT-F7005MV3-cf28834-prism-no-wifi
           path: ${{ runner.temp }}/f7005mv3-firmware/
           if-no-files-found: error
           retention-days: 14
