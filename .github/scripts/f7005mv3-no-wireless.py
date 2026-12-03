@@ -60,7 +60,7 @@ remove = {
 }
 
 for module, paths in remove.items():
-    directory = modules / f"luci-mod-{module}"
+    directory = modules / ("luci-base" if module == "base" else f"luci-mod-{module}")
     makefile = directory / "Makefile"
     updated = []
     for line in makefile.read_text().splitlines(keepends=True):
