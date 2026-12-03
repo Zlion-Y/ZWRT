@@ -82,8 +82,8 @@ jobs:
 
       - name: Stage the pinned Mihomo ZTE core
         env:
-          MIHOMO_TAG: v1.19.34-zxsec.1
-          MIHOMO_SHA256: 188bcad74d7b99e1fda8aa80e97385315edaa2e1897dda0a5545d42750a46daf
+          MIHOMO_TAG: v1.19.34-zxsec.2
+          MIHOMO_SHA256: aa369a92e01843eca8bfeee9bb6f82c1ba7c4f932d817bbe42749d1e7dd49fdb
         run: |
           archive="$RUNNER_TEMP/mihomo-linux-arm64-$MIHOMO_TAG.gz"
           curl --fail --location --retry 3 --connect-timeout 15 --max-time 180 \
