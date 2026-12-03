@@ -1,0 +1,77 @@
+name: Scheduled F7005MV3 firmware
+
+on:
+  schedule:
+    - cron: '0 18 * * *'
+      timezone: Asia/Shanghai
+  workflow_dispatch:
+    inputs:
+      check_only:
+        description: Check upstream and report whether a build is needed
+        type: boolean
+        default: true
+
+permissions:
+  actions: read
+  checks: read
+  contents: read
+
+concurrency:
+  group: f7005mv3-scheduled
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      upstream_sha: ${{ steps.upstream.outputs.upstream_sha }}
+      build_sha: ${{ steps.upstream.outputs.build_sha }}
+    steps:
+      - name: Check for an unbuilt upstream commit
+        id: upstream
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          upstream_sha=$(git ls-remote --exit-code https://github.com/fxfall/ZWRT.git refs/heads/master | cut -f1)
+          [[ $upstream_sha =~ ^[0-9a-f]{40}$ ]]
+          printf 'Upstream: `%s`\n' "$upstream_sha" >> "$GITHUB_STEP_SUMMARY"
+          repo_api="repos/$GITHUB_REPOSITORY"
+          marker="F7005MV3-image-$upstream_sha"
+          artifact="ZWRT-F7005MV3-${upstream_sha:0:7}-prism"
+          checks=$(gh api "$repo_api/commits/$GITHUB_SHA/check-runs" --method GET \
+            -f check_name="$marker" -f status=completed -f filter=all -F per_page=100)
+          if jq -e --arg marker "$marker" \
+              'any(.check_runs[]; .name == $marker and .conclusion == "success" and .app.slug == "github-actions")' \
+              <<< "$checks" >/dev/null; then
+            echo 'Already built by this scheduled workflow.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          artifacts=$(gh api "$repo_api/actions/artifacts" --method GET -f name="$artifact" -F per_page=100)
+          if jq -e --arg name "$artifact" 'any(.artifacts[]; .name == $name and (.expired | not))' \
+              <<< "$artifacts" >/dev/null; then
+            echo 'A verified firmware artifact for this commit already exists.' >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          build_sha=$(git ls-remote --exit-code "https://github.com/$GITHUB_REPOSITORY.git" refs/heads/build/f7005mv3 | cut -f1)
+          [[ $build_sha =~ ^[0-9a-f]{40}$ ]]
+          printf 'upstream_sha=%s\nbuild_sha=%s\n' "$upstream_sha" "$build_sha" >> "$GITHUB_OUTPUT"
+          echo 'New upstream firmware build needed.' >> "$GITHUB_STEP_SUMMARY"
+
+  build:
+    needs: check
+    if: ${{ needs.check.outputs.upstream_sha != '' && (github.event_name == 'schedule' || !inputs.check_only) }}
+    uses: Zlion-Y/ZWRT/.github/workflows/build-f7005mv3.yml@build/f7005mv3
+    with:
+      upstream_sha: ${{ needs.check.outputs.upstream_sha }}
+      source_sha: ${{ needs.check.outputs.build_sha }}
+
+  record:
+    needs: [check, build]
+    name: F7005MV3-image-${{ needs.check.outputs.upstream_sha }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - run: echo 'Firmware verified and uploaded.' >> "$GITHUB_STEP_SUMMARY"
