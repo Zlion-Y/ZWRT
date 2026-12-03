@@ -4,6 +4,16 @@ on:
   push:
     branches:
       - build/f7005mv3
+  workflow_call:
+    inputs:
+      upstream_sha:
+        description: Upstream commit to merge into the customized source
+        required: true
+        type: string
+      source_sha:
+        description: Commit of the customized F7005MV3 build branch
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -20,6 +30,9 @@ jobs:
   build:
     runs-on: ubuntu-24.04
     timeout-minutes: 330
+    concurrency:
+      group: f7005mv3-firmware
+      cancel-in-progress: false
     env:
       LC_ALL: C.UTF-8
     steps:
@@ -27,6 +40,25 @@ jobs:
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
         with:
           persist-credentials: false
+          ref: ${{ inputs.source_sha || github.sha }}
+          fetch-depth: 0
+
+      - name: Integrate upstream source
+        id: source
+        env:
+          UPSTREAM_SHA: ${{ inputs.upstream_sha }}
+        run: |
+          git fetch --no-tags https://github.com/fxfall/ZWRT.git refs/heads/master
+          if [ -n "$UPSTREAM_SHA" ]; then
+            [[ $UPSTREAM_SHA =~ ^[0-9a-f]{40}$ ]]
+            git merge-base --is-ancestor "$UPSTREAM_SHA" FETCH_HEAD
+            git -c user.name=github-actions -c user.email=github-actions@users.noreply.github.com \
+              merge --no-ff --no-edit "$UPSTREAM_SHA"
+            git merge-base --is-ancestor "$UPSTREAM_SHA" HEAD
+          else
+            UPSTREAM_SHA=$(git merge-base HEAD FETCH_HEAD)
+          fi
+          printf 'upstream_sha=%s\nupstream_short=%s\n' "$UPSTREAM_SHA" "${UPSTREAM_SHA:0:7}" >> "$GITHUB_OUTPUT"
 
       - name: Prepare build host
         run: |
@@ -98,6 +130,8 @@ jobs:
           make -j"$(nproc)" V=s 2>&1 | tee build.log
 
       - name: Verify and collect firmware
+        env:
+          UPSTREAM_SHA: ${{ steps.source.outputs.upstream_sha }}
         run: |
           target=bin/targets/zte/zx279133
           output="$RUNNER_TEMP/f7005mv3-firmware"
@@ -117,7 +151,11 @@ jobs:
           for manifest in "$target"/*-zte_f7005mv3.manifest "$target"/*.manifest; do
             test -f "$manifest" && cp "$manifest" "$output/"
           done
-          grep -E '^luci-app-prism - 1\.0\.0-r(1[4-9]|[2-9][0-9]+)$' "$target"/*-zte_f7005mv3.manifest
+          prism_makefile=package/fxfall/luci-app-prism/Makefile
+          prism_version=$(sed -n 's/^PKG_VERSION:=//p' "$prism_makefile")
+          prism_release=$(sed -n 's/^PKG_RELEASE:=//p' "$prism_makefile")
+          test -n "$prism_version" && test -n "$prism_release"
+          grep -Fx "luci-app-prism - $prism_version-r$prism_release" "$target"/*-zte_f7005mv3.manifest
           grep -E '^kmod-npu-tun - ' "$target"/*-zte_f7005mv3.manifest
           grep -E '^unzip - ' "$target"/*-zte_f7005mv3.manifest
           tar -xOf "${upgrade[0]}" sysupgrade-zte_f7005mv3/root > "$RUNNER_TEMP/f7005mv3-root.squashfs"
@@ -130,6 +168,7 @@ jobs:
           unsquashfs -cat "$RUNNER_TEMP/f7005mv3-root.squashfs" lib/upgrade/keep.d/prism \
             | grep -Fx '/etc/prism/'
           cp .config "$output/build.config"
+          printf '%s\n' "$UPSTREAM_SHA" > "$output/upstream-commit.txt"
           (
             cd "$output"
             sha256sum ./*.bin ./*.itb > SHA256SUMS
@@ -139,7 +178,7 @@ jobs:
       - name: Upload F7005MV3 firmware
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: ZWRT-F7005MV3-d696ec3-prism
+          name: ZWRT-F7005MV3-${{ steps.source.outputs.upstream_short }}-prism
           path: ${{ runner.temp }}/f7005mv3-firmware/
           if-no-files-found: error
           retention-days: 14
