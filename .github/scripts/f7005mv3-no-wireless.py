@@ -11,7 +11,7 @@ for name in (
     "321-net-wifi-npu-direct-fastpath.patch",
     "428-net-zx279133-wifi-woe-offload.patch",
 ):
-    (patches / name).unlink()
+    (patches / name).unlink(missing_ok=True)
 
 fragment = Path("target/linux/zte/zx279133/config-7.3")
 disabled = (
@@ -62,14 +62,15 @@ remove = {
 for module, paths in remove.items():
     directory = modules / ("luci-base" if module == "base" else f"luci-mod-{module}")
     makefile = directory / "Makefile"
-    updated = []
-    for line in makefile.read_text().splitlines(keepends=True):
-        if line.startswith("LUCI_DEPENDS:="):
-            line = re.sub(r" \+(?:rpcd-mod-iwinfo|libiwinfo)(?=\s|$)", "", line)
-        updated.append(line)
-    makefile.write_text("".join(updated))
+    if makefile.exists():
+        updated = []
+        for line in makefile.read_text().splitlines(keepends=True):
+            if line.startswith("LUCI_DEPENDS:="):
+                line = re.sub(r" \+(?:rpcd-mod-iwinfo|libiwinfo)(?=\s|$)", "", line)
+            updated.append(line)
+        makefile.write_text("".join(updated))
     for path in paths:
-        (directory / path).unlink()
+        (directory / path).unlink(missing_ok=True)
 
 def remove_wireless_acl(value):
     if isinstance(value, dict):

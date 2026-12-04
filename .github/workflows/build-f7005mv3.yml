@@ -25,7 +25,7 @@ jobs:
       cancel-in-progress: false
     env:
       LC_ALL: C.UTF-8
-      UPSTREAM_SHA: 4ec920f330e6b6132785bcf761929ae5874e849a
+      UPSTREAM_SHA: dc1a97f6c100e2cd174c1a398d023277dc149037
     steps:
       - name: Check out source
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
@@ -162,7 +162,7 @@ jobs:
           grep -E '^kmod-npu-tun - ' "$target"/*-zte_f7005mv3.manifest
           grep -E '^unzip - ' "$target"/*-zte_f7005mv3.manifest
           grep -Fx 'zte-pon-tools - 2.1-r16' "$target"/*-zte_f7005mv3.manifest
-          grep -Fx 'zte-core - 1.3-r21' "$target"/*-zte_f7005mv3.manifest
+          grep -Fx 'zte-core - 1.3-r22' "$target"/*-zte_f7005mv3.manifest
           if grep -Ei '^(kmod-(mt7[69]|mediatek-wifi|cfg80211|mac80211|.*(wifi|wlan|80211))|zte-.*(wifi|wlan|woe)|wpad|hostapd|wpa-supplicant|libiwinfo|rpcd-mod-iwinfo|wifi-scripts|wireless-regdb|iw([_-][^ =]+)?)[^ ]* - ' "$target"/*-zte_f7005mv3.manifest; then
             echo 'Wireless packages present in the firmware manifest.' >&2
             exit 1
@@ -180,7 +180,9 @@ jobs:
           unsquashfs -cat "$RUNNER_TEMP/f7005mv3-root.squashfs" usr/libexec/prism/prism-ctl \
             | cmp - package/fxfall/luci-app-prism/root/usr/libexec/prism/prism-ctl
           unsquashfs -cat "$RUNNER_TEMP/f7005mv3-root.squashfs" lib/upgrade/keep.d/prism \
-            | grep -Fx '/etc/prism/'
+            | grep -F '/etc/prism/'
+          unsquashfs -cat "$RUNNER_TEMP/f7005mv3-root.squashfs" lib/upgrade/prism.sh \
+            | grep -F 'prism'
           cp .config "$output/build.config"
           printf '%s\n' "$UPSTREAM_SHA" > "$output/upstream-commit.txt"
           git rev-parse HEAD > "$output/build-commit.txt"
@@ -194,7 +196,7 @@ jobs:
       - name: Upload F7005MV3 firmware
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: ZWRT-F7005MV3-4ec920f-prism-no-wireless
+          name: ZWRT-F7005MV3-dc1a97f-prism-no-wifi
           path: ${{ runner.temp }}/f7005mv3-firmware/
           if-no-files-found: error
           retention-days: 14
