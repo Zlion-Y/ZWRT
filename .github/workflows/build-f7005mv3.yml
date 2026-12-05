@@ -26,6 +26,7 @@ jobs:
     env:
       LC_ALL: C.UTF-8
       UPSTREAM_SHA: 9c7a70605bcd1f16a9343bc756752c75dc3555df
+      LUCI_SHA: d1117ac42607d66920a595b5ff27241029449877
     steps:
       - name: Check out source
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
@@ -48,7 +49,11 @@ jobs:
 
       - name: Configure F7005MV3
         run: |
+          # Upstream's LuCI pin is not published in fxfall/luci yet.
+          grep -Fx 'src-git luci https://github.com/fxfall/luci.git^960e733f62e13134ecd935bd73a9f36a48be453f' feeds.conf.default
+          sed "s/960e733f62e13134ecd935bd73a9f36a48be453f/$LUCI_SHA/" feeds.conf.default > feeds.conf
           ./scripts/feeds update -a
+          test "$(git -C feeds/luci rev-parse HEAD)" = "$LUCI_SHA"
           python3 .github/scripts/f7005mv3-no-wireless.py
           ./scripts/feeds install -a
           cat > .config <<'CONFIG'
@@ -190,6 +195,7 @@ jobs:
           cp .config "$output/build.config"
           printf '%s\n' "$UPSTREAM_SHA" > "$output/upstream-commit.txt"
           git rev-parse HEAD > "$output/build-commit.txt"
+          git -C feeds/luci rev-parse HEAD > "$output/luci-commit.txt"
           cp "${kernel_configs[0]}" "$output/kernel.config"
           (
             cd "$output"
