@@ -25,11 +25,25 @@ kill_stale_postup() {
 	fi
 }
 
+prism_core_pids() {
+	local p comm
+	for p in $(pgrep -f "[-][d] ${RUNTIME_DIR} [-][f] ${RUNTIME_DIR}/[c]onfig[.]yaml" 2>/dev/null || true); do
+		[ "$p" != "$$" ] && [ "$p" != "${PPID:-0}" ] || continue
+		if [ -r "/proc/$p/comm" ]; then
+			comm="$(cat "/proc/$p/comm" 2>/dev/null || true)"
+			case "$comm" in
+				sh|ash|bash|busybox|pgrep|pkill|prism-ctl|luci-sysupgrade*) continue ;;
+			esac
+		fi
+		printf '%s\n' "$p"
+	done
+}
+
 wait_core_stopped() {
 	local tun_dev pids i=0
 	tun_dev="$(uci -q get prism.config.tun_device || echo 'prism0')"
 	while [ "$i" -lt 6 ]; do
-		pids="$(pgrep -f "$RUNTIME_DIR/config.yaml" 2>/dev/null || true)"
+		pids="$(prism_core_pids)"
 		if [ -z "$pids" ] && [ ! -d "/sys/class/net/$tun_dev" ]; then
 			return 0
 		fi
@@ -67,12 +81,14 @@ start_service() {
 	fi
 
 	if ! "$PROG_CTL" prepare; then
+		"$PROG_CTL" down >/dev/null 2>&1 || true
 		logger -t prism "prepare failed (missing core binary, invalid profile, or flowproxy DNS conflict)"
 		return 1
 	fi
 
 	core_bin="$("$PROG_CTL" resolve-core)"
 	[ -n "$core_bin" ] && [ -x "$core_bin" ] || {
+		"$PROG_CTL" down >/dev/null 2>&1 || true
 		"$PROG_CTL" set-error "core binary not found or not executable (upload or download core in Core tab)" >/dev/null 2>&1 || true
 		logger -t prism "core binary not found or not executable"
 		return 1
@@ -92,8 +108,20 @@ start_service() {
 	procd_close_instance
 
 	mkdir -p "$RUNTIME_DIR"
-	"$PROG_CTL" post-up </dev/null >/dev/null 2>&1 &
-	echo "$!" > "$POSTUP_PID_FILE"
+	(
+		_has_multifd="$(printf ok 10>&- 2>/dev/null || true)"
+		exec 5>&- 6>&- 7>&- 8>&- 9>&- </dev/null >/dev/null 2>&1
+		if [ -n "$_has_multifd" ]; then
+			exec 1000>&-
+			exec "$PROG_CTL" post-up
+		elif [ -x /bin/busybox ]; then
+			exec /bin/busybox ash -c 'exec 1000>&-; exec "$@"' -- "$PROG_CTL" post-up
+		elif [ -x /bin/bash ]; then
+			exec /bin/bash -c 'exec 1000>&-; exec "$@"' -- "$PROG_CTL" post-up
+		else
+			exec "$PROG_CTL" post-up
+		fi
+	) &
 }
 
 stop_service() {

@@ -25,7 +25,7 @@ jobs:
       cancel-in-progress: false
     env:
       LC_ALL: C.UTF-8
-      UPSTREAM_SHA: dc1a97f6c100e2cd174c1a398d023277dc149037
+      UPSTREAM_SHA: 9c7a70605bcd1f16a9343bc756752c75dc3555df
     steps:
       - name: Check out source
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5
@@ -57,6 +57,8 @@ jobs:
           CONFIG_TARGET_zte_zx279133_DEVICE_zte_f7005mv3=y
           CONFIG_TARGET_ROOTFS_INITRAMFS=y
           CONFIG_PACKAGE_luci-app-prism=y
+          CONFIG_PACKAGE_dnsmasq-full=y
+          # CONFIG_PACKAGE_dnsmasq is not set
           CONFIG_PACKAGE_unzip=y
           # CONFIG_PACKAGE_wifi-scripts is not set
           # CONFIG_PACKAGE_rpcd-mod-iwinfo is not set
@@ -69,7 +71,7 @@ jobs:
           for option in CONFIG_TARGET_zte_zx279133_DEVICE_zte_f7005mv3 \
                         CONFIG_TARGET_ROOTFS_INITRAMFS \
                         CONFIG_PACKAGE_luci-app-prism CONFIG_PACKAGE_kmod-npu-tun \
-                        CONFIG_PACKAGE_unzip; do
+                        CONFIG_PACKAGE_dnsmasq-full CONFIG_PACKAGE_unzip; do
             grep -Fx "${option}=y" .config
           done
           if grep -Ei '^CONFIG_PACKAGE_(kmod-(mt7[69]|mediatek-wifi|cfg80211|mac80211|.*(wifi|wlan|80211))|zte-.*(wifi|wlan|woe)|wpad|hostapd|wpa-supplicant|libiwinfo|rpcd-mod-iwinfo|wifi-scripts|wireless-regdb|iw([_-][^ =]+)?)[^=]*=([ym])$' .config; then
@@ -143,6 +145,7 @@ jobs:
             dumpimage -T flat_dt -p "$(fdtget -l "$fit" /images | awk -v node="$dtb_node" '$0 == node { print NR - 1; found = 1 } END { if (!found) exit 1 }')" \
               -o "$RUNNER_TEMP/f7005mv3-image.dtb" "$fit"
             fdtget -t s "$RUNNER_TEMP/f7005mv3-image.dtb" / compatible | grep -wF 'zte,f7005mv3'
+            fdtget -t s "$RUNNER_TEMP/f7005mv3-image.dtb" /keys/button-reset label | grep -Fx reset
             dtc -q -I dtb -O dts "$RUNNER_TEMP/f7005mv3-image.dtb" -o "$RUNNER_TEMP/f7005mv3-image.dts"
             if grep -Ei '^[[:space:]]*(pcie|wifi|wireless|wlan|woe)(@[^[:space:]]+)?[[:space:]]*\{|compatible[[:space:]]*=.*"(mediatek,mt79|zte,[^"]*(pcie|woe|wifi))' "$RUNNER_TEMP/f7005mv3-image.dts"; then
               echo "Wi-Fi or PCIe node present in $fit" >&2
@@ -161,8 +164,9 @@ jobs:
           grep -Fx "luci-app-prism - $prism_version-r$prism_release" "$target"/*-zte_f7005mv3.manifest
           grep -E '^kmod-npu-tun - ' "$target"/*-zte_f7005mv3.manifest
           grep -E '^unzip - ' "$target"/*-zte_f7005mv3.manifest
-          grep -Fx 'zte-pon-tools - 2.1-r16' "$target"/*-zte_f7005mv3.manifest
-          grep -Fx 'zte-core - 1.3-r22' "$target"/*-zte_f7005mv3.manifest
+          grep -E '^dnsmasq-full - ' "$target"/*-zte_f7005mv3.manifest
+          grep -Fx 'zte-pon-tools - 2.1-r19' "$target"/*-zte_f7005mv3.manifest
+          grep -Fx 'zte-core - 1.3-r27' "$target"/*-zte_f7005mv3.manifest
           if grep -Ei '^(kmod-(mt7[69]|mediatek-wifi|cfg80211|mac80211|.*(wifi|wlan|80211))|zte-.*(wifi|wlan|woe)|wpad|hostapd|wpa-supplicant|libiwinfo|rpcd-mod-iwinfo|wifi-scripts|wireless-regdb|iw([_-][^ =]+)?)[^ ]* - ' "$target"/*-zte_f7005mv3.manifest; then
             echo 'Wireless packages present in the firmware manifest.' >&2
             exit 1
@@ -196,7 +200,7 @@ jobs:
       - name: Upload F7005MV3 firmware
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: ZWRT-F7005MV3-dc1a97f-prism-no-wifi
+          name: ZWRT-F7005MV3-9c7a706-prism-no-wifi
           path: ${{ runner.temp }}/f7005mv3-firmware/
           if-no-files-found: error
           retention-days: 14
